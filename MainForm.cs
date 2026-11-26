@@ -27,7 +27,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         _archive = new GitHubArchiveService(_db);
-        Text = "GitHub Repository Explorer — v0.8.2";
+        Text = "GitHub Repository Explorer — v0.9.0";
         MinimumSize = new Size(900, 600);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -154,7 +154,7 @@ split.SizeChanged += (_, _) =>
     private void ConfigureGrid()
     {
         _grid.Dock = DockStyle.Fill; _grid.AutoGenerateColumns = false; _grid.AllowUserToAddRows = false;
-        _grid.ReadOnly = true; _grid.MultiSelect = false; _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _grid.ReadOnly = true; _grid.MultiSelect = true; _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         // Size each column to its header and cell contents; prevent manual column resizing.
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
         _grid.AllowUserToResizeColumns = false;
@@ -182,9 +182,48 @@ split.SizeChanged += (_, _) =>
 
     private RepositoryRecord? Selected() => _grid.CurrentRow?.DataBoundItem as RepositoryRecord;
 
+    private List<RepositoryRecord> SelectedRepositories()
+    {
+        return _grid.SelectedRows
+            .Cast<DataGridViewRow>()
+            .Select(row => row.DataBoundItem as RepositoryRecord)
+            .Where(record => record != null)
+            .Cast<RepositoryRecord>()
+            .OrderBy(record => record.FullName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private List<RepositoryRecord> GetOperationRepositories()
+    {
+        var selected = SelectedRepositories();
+        if (selected.Count > 0)
+            return selected;
+
+        var url = _url.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(url) &&
+            Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+            uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2)
+            {
+                return new List<RepositoryRecord>
+                {
+                    new RepositoryRecord
+                    {
+                        FullName = $"{parts[0]}/{parts[1].TrimEnd('/')}",
+                        Url = url
+                    }
+                };
+            }
+        }
+
+        return new List<RepositoryRecord>();
+    }
+
     private void RefreshRows(bool scanArchiveFolders = true)
     {
-        var selectedId = Selected()?.RepositoryId;
+        var selectedIds = SelectedRepositories().Select(r => r.RepositoryId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (scanArchiveFolders)
         {
             try
@@ -220,16 +259,47 @@ split.SizeChanged += (_, _) =>
                 ? (_sortAscending ? SortOrder.Ascending : SortOrder.Descending)
                 : SortOrder.None;
 
-        if (selectedId != null)
+        if (selectedIds.Count > 0)
+        {
+            var firstSelectedIndex = -1;
             for (int i = 0; i < _rows.Count; i++)
-                if (_rows[i].RepositoryId == selectedId) { _grid.Rows[i].Selected = true; _grid.CurrentCell = _grid.Rows[i].Cells[0]; break; }
+            {
+                if (selectedIds.Contains(_rows[i].RepositoryId))
+                {
+                    _grid.Rows[i].Selected = true;
+                    if (firstSelectedIndex < 0)
+                        firstSelectedIndex = i;
+                }
+            }
+
+            if (firstSelectedIndex >= 0)
+                _grid.CurrentCell = _grid.Rows[firstSelectedIndex].Cells[0];
+        }
+        else if (_grid.Rows.Count > 0)
+        {
+            _grid.Rows[0].Selected = true;
+            _grid.CurrentCell = _grid.Rows[0].Cells[0];
+        }
+
         ShowSelectedDetails();
     }
 
     private void ShowSelectedDetails()
     {
-        var r=Selected(); if(r==null){_details.Clear();return;}
-        _details.Text=$"Name: {r.FullName}{Environment.NewLine}URL: {r.Url}{Environment.NewLine}Description: {r.Description}{Environment.NewLine}Language: {r.Language}{Environment.NewLine}Stars: {r.Stars:N0}{Environment.NewLine}Forks: {r.Forks:N0}{Environment.NewLine}Default branch: {r.DefaultBranch}{Environment.NewLine}Status: {r.Status}{Environment.NewLine}Local path: {r.LocalPath}{Environment.NewLine}{Environment.NewLine}{_db.GetDetailsSummary(r.RepositoryId)}";
+        var selected = SelectedRepositories();
+        if (selected.Count == 0)
+        {
+            _details.Clear();
+            return;
+        }
+
+        var r = selected[0];
+        var prefix = selected.Count > 1
+            ? $"Selected repositories: {selected.Count}{Environment.NewLine}{Environment.NewLine}"
+            : "";
+
+        _details.Text = prefix +
+            $"Name: {r.FullName}{Environment.NewLine}URL: {r.Url}{Environment.NewLine}Description: {r.Description}{Environment.NewLine}Language: {r.Language}{Environment.NewLine}Stars: {r.Stars:N0}{Environment.NewLine}Forks: {r.Forks:N0}{Environment.NewLine}Default branch: {r.DefaultBranch}{Environment.NewLine}Status: {r.Status}{Environment.NewLine}Local path: {r.LocalPath}{Environment.NewLine}{Environment.NewLine}{_db.GetDetailsSummary(r.RepositoryId)}";
     }
 
     private void AddRepository()
@@ -276,26 +346,11 @@ split.SizeChanged += (_, _) =>
 
     private async Task DownloadSelectedOrUrlAsync()
     {
-        var url = _url.Text.Trim();
-        if (string.IsNullOrWhiteSpace(url) && Selected() is { } selected) url = selected.Url;
-        if (!TryGetRepositoryFolder(url, _output.Text.Trim(), out var existingTarget))
+        var repositories = GetOperationRepositories();
+        if (repositories.Count == 0)
         {
-            MessageBox.Show(this, "Enter a valid repository URL in the form https://github.com/owner/repository.", "Invalid URL");
+            MessageBox.Show(this, "Select one or more repositories, or enter a valid GitHub repository URL.", "Repositories required");
             return;
-        }
-
-        if (Directory.Exists(existingTarget) &&
-            (File.Exists(Path.Combine(existingTarget, "source.zip")) || Directory.Exists(Path.Combine(existingTarget, "source"))))
-        {
-            var answer = MessageBox.Show(this,
-                $"This repository already appears to exist locally:{Environment.NewLine}{existingTarget}{Environment.NewLine}{Environment.NewLine}Choose Yes to download again and replace the source files, or No to keep the existing files.",
-                "Repository already exists", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (answer != DialogResult.Yes)
-            {
-                AppendLog($"Skipped download because the repository already exists locally: {existingTarget}");
-                RefreshRows();
-                return;
-            }
         }
 
         try
@@ -304,27 +359,121 @@ split.SizeChanged += (_, _) =>
             _cts = new CancellationTokenSource();
             SetOperationButtons(false);
             _cancelButton.Enabled = true;
+
+            var completed = 0;
+            var skipped = 0;
+            var failed = new List<string>();
+            var total = repositories.Count;
+            var stepsPerRepository = GitHubArchiveService.SourceDownloadSteps;
+
             _progress.Style = ProgressBarStyle.Blocks;
             _progress.Minimum = 0;
-            _progress.Maximum = GitHubArchiveService.SourceDownloadSteps;
+            _progress.Maximum = Math.Max(1, total * stepsPerRepository);
             _progress.Value = 0;
-            IProgress<string> progress = new Progress<string>(m => { _status.Text = $"{_progress.Value}/{_progress.Maximum} download stages — {m}"; AppendLog(m); });
-            Action<int> stepProgress = step =>
+
+            for (var index = 0; index < total; index++)
             {
-                _progress.Value = Math.Clamp(step, _progress.Minimum, _progress.Maximum);
-                _status.Text = $"{_progress.Value}/{_progress.Maximum} download stages completed";
-            };
-            await _archive.DownloadSourceAsync(url, _output.Text.Trim(), _token.Text, progress, _cts.Token, stepProgress);
-            _progress.Value = _progress.Maximum;
-            _status.Text = $"{_progress.Maximum}/{_progress.Maximum} download stages completed";
-            MessageBox.Show(this, "Source download completed. The ZIP and extracted source files were saved under the output folder.", "Download Source");
+                _cts.Token.ThrowIfCancellationRequested();
+                var repository = repositories[index];
+                var repositoryNumber = index + 1;
+                var baseStep = index * stepsPerRepository;
+
+                if (!TryGetRepositoryFolder(repository.Url, _output.Text.Trim(), out var existingTarget))
+                {
+                    failed.Add(repository.FullName);
+                    AppendLog($"FAILED {repository.FullName}: invalid repository URL.");
+                    continue;
+                }
+
+                if (Directory.Exists(existingTarget) &&
+                    (File.Exists(Path.Combine(existingTarget, "source.zip")) || Directory.Exists(Path.Combine(existingTarget, "source"))))
+                {
+                    var answer = MessageBox.Show(this,
+                        $"Repository {repositoryNumber}/{total} already exists locally:{Environment.NewLine}{existingTarget}{Environment.NewLine}{Environment.NewLine}" +
+                        "Choose Yes to replace its source files, or No to skip this repository.",
+                        "Repository already exists",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question);
+
+                    if (answer != DialogResult.Yes)
+                    {
+                        skipped++;
+                        AppendLog($"SKIPPED {repository.FullName}: local source already exists.");
+                        _progress.Value = Math.Min(_progress.Maximum, baseStep + stepsPerRepository);
+                        continue;
+                    }
+                }
+
+                IProgress<string> progress = new Progress<string>(message =>
+                {
+                    _status.Text = $"{repositoryNumber}/{total} repositories — {_progress.Value}/{_progress.Maximum} stages — {message}";
+                    AppendLog(message);
+                });
+
+                Action<int> stepProgress = step =>
+                {
+                    _progress.Value = Math.Clamp(baseStep + step, _progress.Minimum, _progress.Maximum);
+                    _status.Text = $"{repositoryNumber}/{total} repositories — {_progress.Value}/{_progress.Maximum} stages completed";
+                };
+
+                try
+                {
+                    await _archive.DownloadSourceAsync(
+                        repository.Url,
+                        _output.Text.Trim(),
+                        _token.Text,
+                        progress,
+                        _cts.Token,
+                        stepProgress);
+
+                    completed++;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(repository.FullName);
+                    AppendLog($"FAILED {repository.FullName}: {ex.Message}");
+                    _progress.Value = Math.Min(_progress.Maximum, baseStep + stepsPerRepository);
+                }
+            }
+
+            _status.Text = $"Download complete: {completed} downloaded, {skipped} skipped, {failed.Count} failed";
+            AppendLog($"Batch source download finished: {completed} downloaded, {skipped} skipped, {failed.Count} failed.");
+
+            var summary = $"Source download finished.{Environment.NewLine}" +
+                          $"Selected: {total}{Environment.NewLine}" +
+                          $"Downloaded: {completed}{Environment.NewLine}" +
+                          $"Skipped: {skipped}{Environment.NewLine}" +
+                          $"Failed: {failed.Count}";
+
+            if (failed.Count > 0)
+                summary += Environment.NewLine + Environment.NewLine + "Failed repositories:" + Environment.NewLine + string.Join(Environment.NewLine, failed);
+
+            MessageBox.Show(this, summary, "Download Source",
+                MessageBoxButtons.OK,
+                failed.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
-        catch (OperationCanceledException) { AppendLog("Download cancelled."); _status.Text = "Cancelled"; }
-        catch (Exception ex) { AppendLog("ERROR: " + ex.Message); MessageBox.Show(this, ex.Message, "Download failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (OperationCanceledException)
+        {
+            AppendLog("Batch source download cancelled.");
+            _status.Text = "Cancelled";
+        }
+        catch (Exception ex)
+        {
+            AppendLog("ERROR: " + ex.Message);
+            MessageBox.Show(this, ex.Message, "Download failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
         finally
         {
             _progress.Style = ProgressBarStyle.Blocks;
-            SetOperationButtons(true); _cancelButton.Enabled = false; _cts?.Dispose(); _cts = null; RefreshRows();
+            SetOperationButtons(true);
+            _cancelButton.Enabled = false;
+            _cts?.Dispose();
+            _cts = null;
+            RefreshRows();
         }
     }
 
@@ -418,20 +567,10 @@ split.SizeChanged += (_, _) =>
 
     private async Task DownloadRepositoryInfoAsync()
     {
-        var url = _url.Text.Trim();
-        if (string.IsNullOrWhiteSpace(url) && Selected() is { } selected)
-            url = selected.Url;
-
-        if (!TryGetRepositoryFolder(url, _output.Text.Trim(), out var target))
+        var repositories = GetOperationRepositories();
+        if (repositories.Count == 0)
         {
-            MessageBox.Show(this, "Enter a valid GitHub repository URL or select a repository.", "Repository required");
-            return;
-        }
-
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-        {
-            MessageBox.Show(this, "Enter a valid GitHub repository URL or select a repository.", "Repository required");
+            MessageBox.Show(this, "Select one or more repositories, or enter a valid GitHub repository URL.", "Repositories required");
             return;
         }
 
@@ -441,31 +580,77 @@ split.SizeChanged += (_, _) =>
             _cts = new CancellationTokenSource();
             SetOperationButtons(false);
             _cancelButton.Enabled = true;
-            _progress.Style = ProgressBarStyle.Marquee;
-            _status.Text = "Downloading repository information...";
-
-            IProgress<string> progress = new Progress<string>(message =>
-            {
-                _status.Text = message;
-                AppendLog(message);
-            });
-
-            var htmlPath = await _readmeService.DownloadRepositoryInfoAsync(
-                url, _output.Text.Trim(), _token.Text, progress, _cts.Token);
-
             _progress.Style = ProgressBarStyle.Blocks;
+            _progress.Minimum = 0;
+            _progress.Maximum = Math.Max(1, repositories.Count);
             _progress.Value = 0;
-            _status.Text = "Repository information downloaded.";
-            AppendLog($"Repository information saved to {target}");
 
-            var name = uri.AbsolutePath.Trim('/');
-            using var viewer = new RepositoryInfoForm(htmlPath, name);
-            viewer.ShowDialog(this);
+            var completed = 0;
+            var failed = new List<string>();
+
+            for (var index = 0; index < repositories.Count; index++)
+            {
+                _cts.Token.ThrowIfCancellationRequested();
+                var repository = repositories[index];
+                var number = index + 1;
+
+                if (!Uri.TryCreate(repository.Url, UriKind.Absolute, out var uri) ||
+                    !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    failed.Add(repository.FullName);
+                    AppendLog($"FAILED {repository.FullName}: invalid GitHub repository URL.");
+                    continue;
+                }
+
+                _status.Text = $"{number}/{repositories.Count} repositories — downloading repository information";
+                IProgress<string> progress = new Progress<string>(message =>
+                {
+                    _status.Text = $"{number}/{repositories.Count} repositories — {message}";
+                    AppendLog(message);
+                });
+
+                try
+                {
+                    var htmlPath = await _readmeService.DownloadRepositoryInfoAsync(
+                        repository.Url,
+                        _output.Text.Trim(),
+                        _token.Text,
+                        progress,
+                        _cts.Token);
+
+                    completed++;
+                    _progress.Value = number;
+                    AppendLog($"Repository information saved for {repository.FullName}: {htmlPath}");
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(repository.FullName);
+                    AppendLog($"FAILED {repository.FullName}: {ex.Message}");
+                    _progress.Value = number;
+                }
+            }
+
+            _status.Text = $"Repository information complete: {completed} downloaded, {failed.Count} failed";
+            var summary = $"Repository information download finished.{Environment.NewLine}" +
+                          $"Selected: {repositories.Count}{Environment.NewLine}" +
+                          $"Downloaded: {completed}{Environment.NewLine}" +
+                          $"Failed: {failed.Count}";
+
+            if (failed.Count > 0)
+                summary += Environment.NewLine + Environment.NewLine + "Failed repositories:" + Environment.NewLine + string.Join(Environment.NewLine, failed);
+
+            MessageBox.Show(this, summary, "Download Repository Info",
+                MessageBoxButtons.OK,
+                failed.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
         catch (OperationCanceledException)
         {
             _status.Text = "Repository information download cancelled";
-            AppendLog("Repository information download cancelled.");
+            AppendLog("Batch repository information download cancelled.");
         }
         catch (Exception ex)
         {
@@ -479,27 +664,33 @@ split.SizeChanged += (_, _) =>
             _cancelButton.Enabled = false;
             _cts?.Dispose();
             _cts = null;
+            RefreshRows();
         }
     }
 
     private async Task ViewDownloadedRepositoryInfoAsync()
     {
-        var url = _url.Text.Trim();
-        if (string.IsNullOrWhiteSpace(url) && Selected() is { } selected)
-            url = selected.Url;
+        var selected = SelectedRepositories();
+        if (selected.Count != 1)
+        {
+            MessageBox.Show(this,
+                selected.Count == 0
+                    ? "Select one repository first."
+                    : "View Repository Info works on one repository at a time. Select exactly one repository.",
+                "View Repository Info");
+            return;
+        }
 
+        var url = selected[0].Url;
         if (!TryGetRepositoryFolder(url, _output.Text.Trim(), out var target))
         {
-            MessageBox.Show(this, "Enter a valid GitHub repository URL or select a repository.", "Repository required");
+            MessageBox.Show(this, "The selected repository does not have a valid local repository folder.", "Repository required");
             return;
         }
 
         var htmlPath = Path.Combine(target, "README.html");
         var manifestPath = Path.Combine(target, "RepositoryInfoManifest.json");
 
-        // Repository information is considered available only when the saved
-        // rendered README and its manifest are both present in the repository folder.
-        // This keeps the View button strictly offline and prevents opening a partial download.
         if (!File.Exists(htmlPath) || !File.Exists(manifestPath))
         {
             var answer = MessageBox.Show(
@@ -605,18 +796,98 @@ split.SizeChanged += (_, _) =>
 
     private async Task ArchiveSelectedOrUrlAsync()
     {
-        var url=_url.Text.Trim(); if(string.IsNullOrWhiteSpace(url)&&Selected() is{} selected)url=selected.Url;
-        if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Host!="github.com"){MessageBox.Show(this,"Enter a GitHub repository URL or select a repository.");return;}
-        try{
-            Directory.CreateDirectory(_output.Text.Trim());_cts=new CancellationTokenSource();SetOperationButtons(false);_cancelButton.Enabled=true;
-            _progress.Style=ProgressBarStyle.Blocks;_progress.Minimum=0;_progress.Maximum=1;_progress.Value=0;
-            IProgress<string> progress=new Progress<string>(m=>{_status.Text=$"0/1 repositories processed — {m}";AppendLog(m);});
-            var r=await _archive.ArchiveAsync(url,_output.Text.Trim(),_token.Text,progress,_cts.Token);
-            _progress.Value=1;_status.Text="1/1 repositories processed";
-            AppendLog($"Archived {r.FullName} to {r.LocalPath}");MessageBox.Show(this,$"Archive completed.{Environment.NewLine}{r.LocalPath}","GitHub Repository Explorer"); 
-        }catch(OperationCanceledException){AppendLog("Operation cancelled.");_status.Text="Cancelled";}
-        catch(Exception ex){AppendLog("ERROR: "+ex.Message);MessageBox.Show(this,ex.Message,"Archive failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
-        finally{_progress.Style=ProgressBarStyle.Blocks;_progress.Value=0;SetOperationButtons(true);_cancelButton.Enabled=false;_cts?.Dispose();_cts=null;RefreshRows();}
+        var repositories = GetOperationRepositories();
+        if (repositories.Count == 0)
+        {
+            MessageBox.Show(this, "Select one or more repositories, or enter a valid GitHub repository URL.", "Repositories required");
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_output.Text.Trim());
+            _cts = new CancellationTokenSource();
+            SetOperationButtons(false);
+            _cancelButton.Enabled = true;
+
+            _progress.Style = ProgressBarStyle.Blocks;
+            _progress.Minimum = 0;
+            _progress.Maximum = Math.Max(1, repositories.Count);
+            _progress.Value = 0;
+
+            var completed = 0;
+            var failed = new List<string>();
+
+            for (var index = 0; index < repositories.Count; index++)
+            {
+                _cts.Token.ThrowIfCancellationRequested();
+                var repository = repositories[index];
+                var number = index + 1;
+
+                IProgress<string> progress = new Progress<string>(message =>
+                {
+                    _status.Text = $"{number}/{repositories.Count} repositories — {message}";
+                    AppendLog(message);
+                });
+
+                try
+                {
+                    var result = await _archive.ArchiveAsync(
+                        repository.Url,
+                        _output.Text.Trim(),
+                        _token.Text,
+                        progress,
+                        _cts.Token);
+
+                    completed++;
+                    _progress.Value = number;
+                    AppendLog($"Archived {result.FullName} to {result.LocalPath}");
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(repository.FullName);
+                    AppendLog($"FAILED {repository.FullName}: {ex.Message}");
+                    _progress.Value = number;
+                }
+            }
+
+            _status.Text = $"Archive complete: {completed} archived, {failed.Count} failed";
+            var summary = $"Archive operation finished.{Environment.NewLine}" +
+                          $"Selected: {repositories.Count}{Environment.NewLine}" +
+                          $"Archived: {completed}{Environment.NewLine}" +
+                          $"Failed: {failed.Count}";
+
+            if (failed.Count > 0)
+                summary += Environment.NewLine + Environment.NewLine + "Failed repositories:" + Environment.NewLine + string.Join(Environment.NewLine, failed);
+
+            MessageBox.Show(this, summary, "Archive Repository",
+                MessageBoxButtons.OK,
+                failed.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("Batch archive operation cancelled.");
+            _status.Text = "Cancelled";
+        }
+        catch (Exception ex)
+        {
+            AppendLog("ERROR: " + ex.Message);
+            MessageBox.Show(this, ex.Message, "Archive failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _progress.Style = ProgressBarStyle.Blocks;
+            _progress.Value = 0;
+            SetOperationButtons(true);
+            _cancelButton.Enabled = false;
+            _cts?.Dispose();
+            _cts = null;
+            RefreshRows();
+        }
     }
 
     private void BrowseOutput()
@@ -627,32 +898,134 @@ split.SizeChanged += (_, _) =>
 
     private void OpenSelected()
     {
-        var r=Selected();if(r==null||string.IsNullOrWhiteSpace(r.LocalPath)||!Directory.Exists(r.LocalPath)){MessageBox.Show(this,"Select an archived repository first.");return;}
-        Process.Start(new ProcessStartInfo("explorer.exe",r.LocalPath){UseShellExecute=true});
+        var selected = SelectedRepositories();
+        if (selected.Count != 1)
+        {
+            MessageBox.Show(this,
+                selected.Count == 0
+                    ? "Select one archived repository first."
+                    : "Open Archive works on one repository at a time. Select exactly one repository.",
+                "Open Archive");
+            return;
+        }
+
+        var r = selected[0];
+        if (string.IsNullOrWhiteSpace(r.LocalPath) || !Directory.Exists(r.LocalPath))
+        {
+            MessageBox.Show(this, "The selected repository does not have a local archive folder.", "Open Archive");
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo("explorer.exe", r.LocalPath) { UseShellExecute = true });
     }
 
     private void VerifySelected()
     {
-        var r=Selected();if(r==null){MessageBox.Show(this,"Select a repository first.");return;}
-        var exists=Directory.Exists(r.LocalPath);var zip=exists&&File.Exists(Path.Combine(r.LocalPath,"source.zip"));
-        var report=$"Repository: {r.FullName}{Environment.NewLine}Archive folder exists: {exists}{Environment.NewLine}Source ZIP exists: {zip}";
-        AppendLog(report);MessageBox.Show(this,report,"Archive verification",MessageBoxButtons.OK,exists&&zip?MessageBoxIcon.Information:MessageBoxIcon.Warning);
+        var selected = SelectedRepositories();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show(this, "Select one or more repositories first.", "Archive verification");
+            return;
+        }
+
+        var valid = 0;
+        var report = new StringBuilder();
+
+        foreach (var r in selected)
+        {
+            var exists = !string.IsNullOrWhiteSpace(r.LocalPath) && Directory.Exists(r.LocalPath);
+            var zip = exists && File.Exists(Path.Combine(r.LocalPath, "source.zip"));
+            if (exists && zip) valid++;
+
+            report.AppendLine($"{r.FullName}: folder={(exists ? "OK" : "MISSING")}, source.zip={(zip ? "OK" : "MISSING")}");
+        }
+
+        report.AppendLine();
+        report.Append($"Verified {selected.Count} repositories: {valid} complete, {selected.Count - valid} incomplete.");
+
+        AppendLog(report.ToString());
+        MessageBox.Show(this, report.ToString(), "Archive verification",
+            MessageBoxButtons.OK,
+            valid == selected.Count ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
     }
 
     private void ExportWebsite()
     {
-        var r=Selected();if(r==null||string.IsNullOrWhiteSpace(r.LocalPath)||!Directory.Exists(r.LocalPath)){MessageBox.Show(this,"Select an archived repository first.");return;}
-        var md=Path.Combine(r.LocalPath,"README.md");var readme=File.Exists(md)?File.ReadAllText(md):"README was not available in the archive.";
-        var html=$"<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{System.Net.WebUtility.HtmlEncode(r.FullName)}</title><style>body{{font:16px/1.6 system-ui;max-width:1000px;margin:2rem auto;padding:0 1rem}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:1rem}}</style></head><body><h1>{System.Net.WebUtility.HtmlEncode(r.FullName)}</h1><p>{System.Net.WebUtility.HtmlEncode(r.Description)}</p><p>Stars: {r.Stars:N0} · Forks: {r.Forks:N0} · Language: {System.Net.WebUtility.HtmlEncode(r.Language)}</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(r.Url)}\">Original GitHub repository</a></p><h2>README (Markdown source)</h2><pre>{System.Net.WebUtility.HtmlEncode(readme)}</pre><p>Source files are in the adjacent source directory.</p></body></html>";
-        var path=Path.Combine(r.LocalPath,"index.html");File.WriteAllText(path,html,Encoding.UTF8);Process.Start(new ProcessStartInfo(path){UseShellExecute=true});AppendLog("Exported local website: "+path);
+        var selected = SelectedRepositories();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show(this, "Select one or more archived repositories first.", "Export Website");
+            return;
+        }
+
+        var exported = 0;
+        var failed = new List<string>();
+
+        foreach (var r in selected)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(r.LocalPath) || !Directory.Exists(r.LocalPath))
+                    throw new InvalidOperationException("Archive folder does not exist.");
+
+                var md = Path.Combine(r.LocalPath, "README.md");
+                var readme = File.Exists(md) ? File.ReadAllText(md) : "README was not available in the archive.";
+                var html = $"<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{System.Net.WebUtility.HtmlEncode(r.FullName)}</title><style>body{{font:16px/1.6 system-ui;max-width:1000px;margin:2rem auto;padding:0 1rem}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:1rem}}</style></head><body><h1>{System.Net.WebUtility.HtmlEncode(r.FullName)}</h1><p>{System.Net.WebUtility.HtmlEncode(r.Description)}</p><p>Stars: {r.Stars:N0} · Forks: {r.Forks:N0} · Language: {System.Net.WebUtility.HtmlEncode(r.Language)}</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(r.Url)}\">Original GitHub repository</a></p><h2>README (Markdown source)</h2><pre>{System.Net.WebUtility.HtmlEncode(readme)}</pre><p>Source files are in the adjacent source directory.</p></body></html>";
+                var path = Path.Combine(r.LocalPath, "index.html");
+                File.WriteAllText(path, html, Encoding.UTF8);
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                AppendLog($"Exported local website: {path}");
+                exported++;
+            }
+            catch (Exception ex)
+            {
+                failed.Add($"{r.FullName}: {ex.Message}");
+                AppendLog($"FAILED export {r.FullName}: {ex.Message}");
+            }
+        }
+
+        var summary = $"Website export finished.{Environment.NewLine}Selected: {selected.Count}{Environment.NewLine}Exported: {exported}{Environment.NewLine}Failed: {failed.Count}";
+        if (failed.Count > 0)
+            summary += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, failed);
+
+        MessageBox.Show(this, summary, "Export Website",
+            MessageBoxButtons.OK,
+            failed.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
     }
 
     private void RemoveSelected()
     {
-        var r=Selected();if(r==null)return;
-        if(MessageBox.Show(this,$"Remove {r.FullName} from the catalog? Local files will not be deleted.","Confirm removal",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
-        using var c=new SqliteConnection($"Data Source={_db.CatalogPath}");c.Open();using var cmd=c.CreateCommand();cmd.CommandText="DELETE FROM Repositories WHERE RepositoryId=@id";cmd.Parameters.AddWithValue("@id",r.RepositoryId);cmd.ExecuteNonQuery();
-        AppendLog($"Removed catalog entry for {r.FullName}; local archive retained.");RefreshRows();
+        var selected = SelectedRepositories();
+        if (selected.Count == 0)
+            return;
+
+        var message = selected.Count == 1
+            ? $"Remove {selected[0].FullName} from the catalog? Local files will not be deleted."
+            : $"Remove {selected.Count} selected repositories from the catalog? Local files will not be deleted.";
+
+        if (MessageBox.Show(this, message, "Confirm removal",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            return;
+
+        using var c = new SqliteConnection($"Data Source={_db.CatalogPath}");
+        c.Open();
+
+        using var transaction = c.BeginTransaction();
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "DELETE FROM Repositories WHERE RepositoryId=@id";
+        var parameter = cmd.Parameters.Add("@id", SqliteType.Text);
+
+        foreach (var r in selected)
+        {
+            parameter.Value = r.RepositoryId;
+            cmd.ExecuteNonQuery();
+            AppendLog($"Removed catalog entry for {r.FullName}; local archive retained.");
+        }
+
+        transaction.Commit();
+        RefreshRows();
+        _status.Text = $"Removed {selected.Count} repository catalog entr{(selected.Count == 1 ? "y" : "ies")}. Local files were retained.";
     }
 
     private void ChangeFont(int delta)
