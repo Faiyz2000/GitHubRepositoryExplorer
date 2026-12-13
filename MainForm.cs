@@ -52,9 +52,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = 8,
-            FixedPanel = FixedPanel.None,
-            Panel1MinSize = 90,
-            Panel2MinSize = 220
+            FixedPanel = FixedPanel.None
         };
         root.Controls.Add(mainSplit, 0, 0);
 
@@ -68,9 +66,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = 8,
-            FixedPanel = FixedPanel.None,
-            Panel1MinSize = 180,
-            Panel2MinSize = 70
+            FixedPanel = FixedPanel.None
         };
         mainSplit.Panel2.Controls.Add(workspaceSplit);
 
@@ -135,21 +131,8 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             SplitterWidth = 8,
-            FixedPanel = FixedPanel.None,
-            Panel1MinSize = 220,
-            Panel2MinSize = 180
+            FixedPanel = FixedPanel.None
         };
-// The SplitContainer can initially be narrower than the requested panel widths.
-// Set the divider only after layout gives it a usable width.
-split.SizeChanged += (_, _) =>
-{
-    if (split.Width > 520)
-    {
-        var maxDistance = split.Width - 220;
-        if (maxDistance >= 300)
-            split.SplitterDistance = Math.Clamp(640, 300, maxDistance);
-    }
-};
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize)); left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _search.PlaceholderText = "Search repositories by name, description, or language…"; _search.Dock = DockStyle.Top;
@@ -175,6 +158,19 @@ split.SizeChanged += (_, _) =>
         {
             if (e.RowIndex >= 0 && _grid.Rows[e.RowIndex].DataBoundItem is RepositoryRecord selected)
                 _url.Text = selected.Url;
+        };
+
+        // Set initial proportions once; after startup, splitter positions belong to the user.
+        Shown += (_, _) =>
+        {
+            if (mainSplit.Height > 320)
+                mainSplit.SplitterDistance = Math.Clamp(toolbar.PreferredSize.Height + 12, 100, mainSplit.Height - 220);
+
+            if (workspaceSplit.Height > 260)
+                workspaceSplit.SplitterDistance = Math.Clamp(workspaceSplit.Height - 90, 180, workspaceSplit.Height - 70);
+
+            if (split.Width > 520)
+                split.SplitterDistance = Math.Clamp(640, 220, split.Width - 180);
         };
     }
 
