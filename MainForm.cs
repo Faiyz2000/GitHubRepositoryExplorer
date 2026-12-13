@@ -52,7 +52,8 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = 8,
-            FixedPanel = FixedPanel.None
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle
         };
         root.Controls.Add(mainSplit, 0, 0);
 
@@ -66,7 +67,8 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = 8,
-            FixedPanel = FixedPanel.None
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle
         };
         mainSplit.Panel2.Controls.Add(workspaceSplit);
 
@@ -86,9 +88,16 @@ public sealed class MainForm : Form
         _url.PlaceholderText = "Repository URL or user profile URL (https://github.com/username)";
         _url.TextChanged += (_, _) => UpdateUrlAvailabilityStatus();
         top.Controls.Add(MakeButton("Browse…", (_, _) => BrowseOutput()), 4, 0);
-        toolbar.Controls.Add(top, 0, 0);
+        toolbar.Controls.Add(WrapWithBorder(top), 0, 0);
 
-        var actionHost = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 8, 0, 8) };
+        var actionHost = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(5, 8, 5, 8),
+            BorderStyle = BorderStyle.FixedSingle
+        };
         var actions = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -131,13 +140,14 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             SplitterWidth = 8,
-            FixedPanel = FixedPanel.None
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle
         };
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize)); left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _search.PlaceholderText = "Search repositories by name, description, or language…"; _search.Dock = DockStyle.Top;
         _search.TextChanged += (_, _) => RefreshRows(scanArchiveFolders: false); left.Controls.Add(_search, 0, 0);
-        ConfigureGrid(); left.Controls.Add(_grid, 0, 1); split.Panel1.Controls.Add(left);
+        ConfigureGrid(); left.Controls.Add(_grid, 0, 1); split.Panel1.Controls.Add(WrapWithBorder(left));
 
         var right = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1 };
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); right.RowStyles.Add(new RowStyle(SizeType.Percent, 60)); right.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
@@ -145,14 +155,17 @@ public sealed class MainForm : Form
         _details.Multiline = true; _details.ReadOnly = true; _details.ScrollBars = ScrollBars.Both; _details.WordWrap = false; _details.Dock = DockStyle.Fill;
         right.Controls.Add(_details, 0, 1);
         _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Both; _log.WordWrap = false; _log.Dock = DockStyle.Fill;
-        right.Controls.Add(_log, 0, 2); split.Panel2.Controls.Add(right);
+        right.Controls.Add(_log, 0, 2); split.Panel2.Controls.Add(WrapWithBorder(right));
         workspaceSplit.Panel1.Controls.Add(split);
-        _progress.Dock = DockStyle.Fill; footer.Controls.Add(_progress, 0, 0);
-        _status.Text = "Ready"; _status.AutoSize = true; footer.Controls.Add(_status, 0, 1);
+        _progress.Dock = DockStyle.Fill;
+        footer.Controls.Add(WrapWithBorder(_progress, new Padding(3)), 0, 0);
+        _status.Text = "Ready"; _status.AutoSize = true;
+        footer.Controls.Add(WrapWithBorder(_status, new Padding(5)), 0, 1);
         var tokenPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         tokenPanel.Controls.Add(new Label { Text = "Optional GitHub token:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
         _token.Width = 220; _token.UseSystemPasswordChar = true; _token.PlaceholderText = "Personal access token (optional)";
-        tokenPanel.Controls.Add(_token); footer.Controls.Add(tokenPanel, 1, 0);
+        tokenPanel.Controls.Add(_token);
+        footer.Controls.Add(WrapWithBorder(tokenPanel, new Padding(5)), 1, 0);
         _grid.SelectionChanged += (_, _) => ShowSelectedDetails();
         _grid.CellClick += (_, e) =>
         {
@@ -172,6 +185,21 @@ public sealed class MainForm : Form
             if (split.Width > 520)
                 split.SplitterDistance = Math.Clamp(640, 220, split.Width - 180);
         };
+    }
+
+    private static Panel WrapWithBorder(Control content, Padding? innerPadding = null)
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.FixedSingle,
+            Padding = innerPadding ?? new Padding(4),
+            Margin = new Padding(3)
+        };
+
+        content.Dock = DockStyle.Fill;
+        panel.Controls.Add(content);
+        return panel;
     }
 
     private static void AddLabeled(TableLayoutPanel panel, string label, Control control, int labelCol, int controlCol)
