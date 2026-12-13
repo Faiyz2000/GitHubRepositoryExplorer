@@ -57,10 +57,17 @@ public sealed class MainForm : Form
         };
         root.Controls.Add(mainSplit, 0, 0);
 
-        var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, AutoSize = true };
-        toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        mainSplit.Panel1.Controls.Add(toolbar);
+        var toolbarSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 8,
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle,
+            Panel1MinSize = 55,
+            Panel2MinSize = 65
+        };
+        mainSplit.Panel1.Controls.Add(toolbarSplit);
 
         var workspaceSplit = new SplitContainer
         {
@@ -75,7 +82,22 @@ public sealed class MainForm : Form
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, AutoSize = true };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        workspaceSplit.Panel2.Controls.Add(footer);
+        var footerSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            SplitterWidth = 8,
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle,
+            Panel1MinSize = 250,
+            Panel2MinSize = 230
+        };
+        workspaceSplit.Panel2.Controls.Add(footerSplit);
+
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 35));
+        footerSplit.Panel1.Controls.Add(WrapWithBorder(footer));
 
         var top = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 5, AutoSize = true };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -87,22 +109,27 @@ public sealed class MainForm : Form
         AddLabeled(top, "Output folder", _output, 2, 3);
         _url.PlaceholderText = "Repository URL or user profile URL (https://github.com/username)";
         _url.TextChanged += (_, _) => UpdateUrlAvailabilityStatus();
+        _url.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                SelectRepositoryFromUrlIfExists();
+            }
+        };
         top.Controls.Add(MakeButton("Browse…", (_, _) => BrowseOutput()), 4, 0);
-        toolbar.Controls.Add(WrapWithBorder(top), 0, 0);
+        toolbarSplit.Panel1.Controls.Add(WrapWithBorder(top));
 
         var actionHost = new Panel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
             Padding = new Padding(5, 8, 5, 8),
             BorderStyle = BorderStyle.FixedSingle
         };
         var actions = new FlowLayoutPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
             WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
             Padding = new Padding(0)
@@ -133,7 +160,7 @@ public sealed class MainForm : Form
         _viewReadmeButton.Click += async (_, _) => await ViewDownloadedRepositoryInfoAsync();
         actions.Controls.Add(_viewReadmeButton);
         actionHost.Controls.Add(actions);
-        toolbar.Controls.Add(actionHost, 0, 1);
+        toolbarSplit.Panel2.Controls.Add(actionHost);
 
         var split = new SplitContainer
         {
@@ -141,7 +168,9 @@ public sealed class MainForm : Form
             Orientation = Orientation.Vertical,
             SplitterWidth = 8,
             FixedPanel = FixedPanel.None,
-            BorderStyle = BorderStyle.FixedSingle
+            BorderStyle = BorderStyle.FixedSingle,
+            Panel1MinSize = 220,
+            Panel2MinSize = 180
         };
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize)); left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -149,14 +178,30 @@ public sealed class MainForm : Form
         _search.TextChanged += (_, _) => RefreshRows(scanArchiveFolders: false); left.Controls.Add(_search, 0, 0);
         ConfigureGrid(); left.Controls.Add(_grid, 0, 1); split.Panel1.Controls.Add(WrapWithBorder(left));
 
-        var right = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1 };
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); right.RowStyles.Add(new RowStyle(SizeType.Percent, 60)); right.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
-        right.Controls.Add(new Label { Text = "Selected repository details", AutoSize = true, Padding = new Padding(0, 4, 0, 4) }, 0, 0);
+        var detailsSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 8,
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle,
+            Panel1MinSize = 100,
+            Panel2MinSize = 80
+        };
+        var detailsPanel = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
+        detailsPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        detailsPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        detailsPanel.Controls.Add(new Label { Text = "Selected repository details", AutoSize = true, Padding = new Padding(0, 4, 0, 4) }, 0, 0);
         _details.Multiline = true; _details.ReadOnly = true; _details.ScrollBars = ScrollBars.Both; _details.WordWrap = false; _details.Dock = DockStyle.Fill;
-        right.Controls.Add(_details, 0, 1);
+        detailsPanel.Controls.Add(_details, 0, 1);
+        var logPanel = new Panel { Dock = DockStyle.Fill };
         _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Both; _log.WordWrap = false; _log.Dock = DockStyle.Fill;
-        right.Controls.Add(_log, 0, 2); split.Panel2.Controls.Add(WrapWithBorder(right));
+        logPanel.Controls.Add(_log);
+        detailsSplit.Panel1.Controls.Add(WrapWithBorder(detailsPanel));
+        detailsSplit.Panel2.Controls.Add(WrapWithBorder(logPanel));
+        split.Panel2.Controls.Add(detailsSplit);
         workspaceSplit.Panel1.Controls.Add(split);
+
         _progress.Dock = DockStyle.Fill;
         footer.Controls.Add(WrapWithBorder(_progress, new Padding(3)), 0, 0);
         _status.Text = "Ready"; _status.AutoSize = true;
@@ -165,7 +210,7 @@ public sealed class MainForm : Form
         tokenPanel.Controls.Add(new Label { Text = "Optional GitHub token:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
         _token.Width = 220; _token.UseSystemPasswordChar = true; _token.PlaceholderText = "Personal access token (optional)";
         tokenPanel.Controls.Add(_token);
-        footer.Controls.Add(WrapWithBorder(tokenPanel, new Padding(5)), 1, 0);
+        footerSplit.Panel2.Controls.Add(WrapWithBorder(tokenPanel, new Padding(5)));
         _grid.SelectionChanged += (_, _) => ShowSelectedDetails();
         _grid.CellClick += (_, e) =>
         {
@@ -176,14 +221,30 @@ public sealed class MainForm : Form
         // Set initial proportions once; after startup, splitter positions belong to the user.
         Shown += (_, _) =>
         {
-            if (mainSplit.Height > 320)
-                mainSplit.SplitterDistance = Math.Clamp(toolbar.PreferredSize.Height + 12, 100, mainSplit.Height - 220);
+            if (mainSplit.Height > 420)
+                mainSplit.SplitterDistance = Math.Clamp(top.PreferredSize.Height + 155, 170, mainSplit.Height - 250);
+
+            if (toolbarSplit.Height > toolbarSplit.Panel1MinSize + toolbarSplit.Panel2MinSize + toolbarSplit.SplitterWidth)
+                toolbarSplit.SplitterDistance = Math.Clamp(top.PreferredSize.Height + 12,
+                    toolbarSplit.Panel1MinSize,
+                    toolbarSplit.Height - toolbarSplit.Panel2MinSize - toolbarSplit.SplitterWidth);
 
             if (workspaceSplit.Height > 260)
-                workspaceSplit.SplitterDistance = Math.Clamp(workspaceSplit.Height - 90, 180, workspaceSplit.Height - 70);
+                workspaceSplit.SplitterDistance = Math.Clamp(workspaceSplit.Height - 100, 180, workspaceSplit.Height - 80);
 
-            if (split.Width > 520)
-                split.SplitterDistance = Math.Clamp(640, 220, split.Width - 180);
+            if (split.Width > split.Panel1MinSize + split.Panel2MinSize + split.SplitterWidth)
+                split.SplitterDistance = Math.Clamp(640, split.Panel1MinSize,
+                    split.Width - split.Panel2MinSize - split.SplitterWidth);
+
+            if (detailsSplit.Height > detailsSplit.Panel1MinSize + detailsSplit.Panel2MinSize + detailsSplit.SplitterWidth)
+                detailsSplit.SplitterDistance = Math.Clamp((int)(detailsSplit.Height * 0.60),
+                    detailsSplit.Panel1MinSize,
+                    detailsSplit.Height - detailsSplit.Panel2MinSize - detailsSplit.SplitterWidth);
+
+            if (footerSplit.Width > footerSplit.Panel1MinSize + footerSplit.Panel2MinSize + footerSplit.SplitterWidth)
+                footerSplit.SplitterDistance = Math.Clamp(footerSplit.Width - 290,
+                    footerSplit.Panel1MinSize,
+                    footerSplit.Width - footerSplit.Panel2MinSize - footerSplit.SplitterWidth);
         };
     }
 
@@ -223,7 +284,7 @@ public sealed class MainForm : Form
         _grid.AllowUserToResizeColumns = false;
         _grid.RowHeadersVisible = false;
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name="RowNumber", HeaderText="#", ReadOnly=true, SortMode=DataGridViewColumnSortMode.NotSortable, Width=52, MinimumWidth=52 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name="RepositoryInfo", HeaderText="Repository Info", ReadOnly=true, SortMode=DataGridViewColumnSortMode.NotSortable, Width=125, MinimumWidth=125 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name="RepositoryInfo", HeaderText="Repository Info", ReadOnly=true, SortMode=DataGridViewColumnSortMode.Programmatic, Width=125, MinimumWidth=125 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Repository", DataPropertyName=nameof(RepositoryRecord.FullName), FillWeight=150, MinimumWidth=130 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Language", DataPropertyName=nameof(RepositoryRecord.Language), FillWeight=65, MinimumWidth=70 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Stars", DataPropertyName=nameof(RepositoryRecord.Stars), FillWeight=45, MinimumWidth=55 });
@@ -252,8 +313,22 @@ public sealed class MainForm : Form
 
         _grid.ColumnHeaderMouseClick += (_, e) =>
         {
-            if (e.ColumnIndex <= 1)
+            if (e.ColumnIndex == 0)
                 return;
+
+            if (e.ColumnIndex == 1)
+            {
+                if (_sortColumnIndex == -1)
+                    _sortAscending = !_sortAscending;
+                else
+                {
+                    _sortColumnIndex = -1;
+                    _sortAscending = true;
+                }
+
+                RefreshRows();
+                return;
+            }
 
             var dataColumnIndex = e.ColumnIndex - 2;
             if (_sortColumnIndex == dataColumnIndex)
@@ -329,6 +404,9 @@ public sealed class MainForm : Form
         var records = _db.GetRepositories(_search.Text.Trim());
         IOrderedEnumerable<RepositoryRecord> sorted = _sortColumnIndex switch
         {
+            -1 => _sortAscending
+                ? records.OrderByDescending(HasRepositoryInfo).ThenBy(r => r.FullName, StringComparer.OrdinalIgnoreCase)
+                : records.OrderBy(HasRepositoryInfo).ThenBy(r => r.FullName, StringComparer.OrdinalIgnoreCase),
             0 => _sortAscending ? records.OrderBy(r => r.FullName, StringComparer.OrdinalIgnoreCase) : records.OrderByDescending(r => r.FullName, StringComparer.OrdinalIgnoreCase),
             1 => _sortAscending ? records.OrderBy(r => r.Language, StringComparer.OrdinalIgnoreCase) : records.OrderByDescending(r => r.Language, StringComparer.OrdinalIgnoreCase),
             2 => _sortAscending ? records.OrderBy(r => r.Stars) : records.OrderByDescending(r => r.Stars),
@@ -342,8 +420,9 @@ public sealed class MainForm : Form
         foreach (var item in sorted) _rows.Add(item);
         _rows.RaiseListChangedEvents = true;
         _rows.ResetBindings();
+        var sortGlyphColumn = _sortColumnIndex == -1 ? 1 : _sortColumnIndex + 2;
         for (int i = 0; i < _grid.Columns.Count; i++)
-            _grid.Columns[i].HeaderCell.SortGlyphDirection = i == _sortColumnIndex + 2
+            _grid.Columns[i].HeaderCell.SortGlyphDirection = i == sortGlyphColumn
                 ? (_sortAscending ? SortOrder.Ascending : SortOrder.Descending)
                 : SortOrder.None;
 
@@ -399,6 +478,62 @@ public sealed class MainForm : Form
             $"Name: {r.FullName}{Environment.NewLine}URL: {r.Url}{Environment.NewLine}Description: {r.Description}{Environment.NewLine}Language: {r.Language}{Environment.NewLine}Stars: {r.Stars:N0}{Environment.NewLine}Forks: {r.Forks:N0}{Environment.NewLine}Default branch: {r.DefaultBranch}{Environment.NewLine}Status: {r.Status}{Environment.NewLine}Local path: {r.LocalPath}{Environment.NewLine}{Environment.NewLine}{_db.GetDetailsSummary(r.RepositoryId)}";
     }
 
+    private static string? GetRepositoryFullNameFromUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var parts = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2)
+            return null;
+
+        var repository = parts[1].EndsWith(".git", StringComparison.OrdinalIgnoreCase)
+            ? parts[1][..^4]
+            : parts[1];
+
+        return $"{parts[0]}/{repository}";
+    }
+
+    private bool SelectRepositoryFromUrlIfExists()
+    {
+        var fullName = GetRepositoryFullNameFromUrl(_url.Text.Trim());
+        if (string.IsNullOrWhiteSpace(fullName))
+            return false;
+
+        var existing = _db.GetRepositories()
+            .FirstOrDefault(r => r.FullName.Equals(fullName, StringComparison.OrdinalIgnoreCase));
+
+        if (existing == null)
+            return false;
+
+        // Remove any active search filter so the matching catalog row can be displayed.
+        if (!string.IsNullOrEmpty(_search.Text))
+            _search.Clear();
+        else
+            RefreshRows(scanArchiveFolders: false);
+
+        var matchingRow = _grid.Rows
+            .Cast<DataGridViewRow>()
+            .FirstOrDefault(row => row.DataBoundItem is RepositoryRecord record &&
+                (record.RepositoryId.Equals(existing.RepositoryId, StringComparison.OrdinalIgnoreCase) ||
+                 record.FullName.Equals(existing.FullName, StringComparison.OrdinalIgnoreCase)));
+
+        if (matchingRow == null)
+            return false;
+
+        _grid.ClearSelection();
+        matchingRow.Selected = true;
+        _grid.CurrentCell = matchingRow.Cells[1];
+        if (matchingRow.Index >= 0)
+            _grid.FirstDisplayedScrollingRowIndex = matchingRow.Index;
+
+        _url.Text = existing.Url;
+        _status.Text = $"Existing repository selected: {existing.FullName}";
+        AppendLog($"Selected existing catalog entry from URL: {existing.FullName}");
+        return true;
+    }
+
     private void AddRepository()
     {
         if(!Uri.TryCreate(_url.Text.Trim(),UriKind.Absolute,out var uri)||uri.Host!="github.com"){MessageBox.Show(this,"Enter a valid https://github.com/owner/repository URL.","Invalid URL");return;}
@@ -443,6 +578,7 @@ public sealed class MainForm : Form
 
     private async Task DownloadSelectedOrUrlAsync()
     {
+        SelectRepositoryFromUrlIfExists();
         var repositories = GetOperationRepositories();
         if (repositories.Count == 0)
         {
