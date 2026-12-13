@@ -159,20 +159,35 @@ split.SizeChanged += (_, _) =>
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
         _grid.AllowUserToResizeColumns = false;
         _grid.RowHeadersVisible = false;
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name="RowNumber", HeaderText="#", ReadOnly=true, SortMode=DataGridViewColumnSortMode.NotSortable, Width=52, MinimumWidth=52 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Repository", DataPropertyName=nameof(RepositoryRecord.FullName), FillWeight=150, MinimumWidth=130 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Language", DataPropertyName=nameof(RepositoryRecord.Language), FillWeight=65, MinimumWidth=70 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Stars", DataPropertyName=nameof(RepositoryRecord.Stars), FillWeight=45, MinimumWidth=55 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Status", DataPropertyName=nameof(RepositoryRecord.Status), FillWeight=70, MinimumWidth=75 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Last Updated (UTC)", DataPropertyName=nameof(RepositoryRecord.LastUpdatedUtc), FillWeight=110, MinimumWidth=130 });
-        foreach (DataGridViewColumn column in _grid.Columns)
-            column.SortMode = DataGridViewColumnSortMode.Programmatic;
+        for (var i = 1; i < _grid.Columns.Count; i++)
+            _grid.Columns[i].SortMode = DataGridViewColumnSortMode.Programmatic;
+
+        _grid.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex == 0)
+            {
+                e.Value = (e.RowIndex + 1).ToString();
+                e.FormattingApplied = true;
+            }
+        };
+
         _grid.ColumnHeaderMouseClick += (_, e) =>
         {
-            if (_sortColumnIndex == e.ColumnIndex)
+            if (e.ColumnIndex == 0)
+                return;
+
+            var dataColumnIndex = e.ColumnIndex - 1;
+            if (_sortColumnIndex == dataColumnIndex)
                 _sortAscending = !_sortAscending;
             else
             {
-                _sortColumnIndex = e.ColumnIndex;
+                _sortColumnIndex = dataColumnIndex;
                 _sortAscending = true;
             }
             RefreshRows();
@@ -255,7 +270,7 @@ split.SizeChanged += (_, _) =>
         _rows.RaiseListChangedEvents = true;
         _rows.ResetBindings();
         for (int i = 0; i < _grid.Columns.Count; i++)
-            _grid.Columns[i].HeaderCell.SortGlyphDirection = i == _sortColumnIndex
+            _grid.Columns[i].HeaderCell.SortGlyphDirection = i == _sortColumnIndex + 1
                 ? (_sortAscending ? SortOrder.Ascending : SortOrder.Descending)
                 : SortOrder.None;
 
@@ -273,12 +288,12 @@ split.SizeChanged += (_, _) =>
             }
 
             if (firstSelectedIndex >= 0)
-                _grid.CurrentCell = _grid.Rows[firstSelectedIndex].Cells[0];
+                _grid.CurrentCell = _grid.Rows[firstSelectedIndex].Cells[1];
         }
         else if (_grid.Rows.Count > 0)
         {
             _grid.Rows[0].Selected = true;
-            _grid.CurrentCell = _grid.Rows[0].Cells[0];
+            _grid.CurrentCell = _grid.Rows[0].Cells[1];
         }
 
         ShowSelectedDetails();
@@ -1030,11 +1045,33 @@ split.SizeChanged += (_, _) =>
 
     private void ChangeFont(int delta)
     {
-        _fontSize=Math.Clamp(_fontSize+delta,7f,24f);ApplyFont(this,new Font("Segoe UI",_fontSize));
-        _grid.RowTemplate.Height=Math.Max(22,(int)Math.Ceiling(_fontSize*2.4));_grid.ColumnHeadersHeight=Math.Max(26,(int)Math.Ceiling(_fontSize*2.8));
-        _status.Text=$"Font: {_fontSize:0.#} pt | Catalog: {_db.CatalogPath} | Details: {_db.DetailsPath}";
+        _fontSize = Math.Clamp(_fontSize + delta, 7f, 24f);
+        ApplyFont(this, new Font("Segoe UI", _fontSize));
+
+        _grid.RowTemplate.Height = Math.Max(22, (int)Math.Ceiling(_fontSize * 2.4));
+        _grid.ColumnHeadersHeight = Math.Max(26, (int)Math.Ceiling(_fontSize * 2.8));
+
+        // Recalculate nested AutoSize/FlowLayoutPanel/TableLayoutPanel dimensions
+        // after either font increase or decrease so the action rows reflow correctly
+        // and the grid never overlaps or covers the buttons.
+        PerformLayoutRecursive(this);
+
+        _status.Text = $"Font: {_fontSize:0.#} pt | Catalog: {_db.CatalogPath} | Details: {_db.DetailsPath}";
     }
 
-    private static void ApplyFont(Control parent,Font font){parent.Font=font;foreach(Control child in parent.Controls)ApplyFont(child,font);}
+    private static void ApplyFont(Control parent, Font font)
+    {
+        parent.Font = font;
+        foreach (Control child in parent.Controls)
+            ApplyFont(child, font);
+    }
+
+    private static void PerformLayoutRecursive(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+            PerformLayoutRecursive(child);
+
+        parent.PerformLayout();
+    }
     private void AppendLog(string message){if(InvokeRequired){BeginInvoke(new Action(()=>AppendLog(message)));return;}_log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");}
 }
