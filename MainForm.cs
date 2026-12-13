@@ -94,10 +94,17 @@ public sealed class MainForm : Form
         };
         workspaceSplit.Panel2.Controls.Add(footerSplit);
 
-        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
-        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 35));
-        footerSplit.Panel1.Controls.Add(WrapWithBorder(footer));
+        var footerContentSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 6,
+            FixedPanel = FixedPanel.None,
+            BorderStyle = BorderStyle.FixedSingle,
+            Panel1MinSize = 25,
+            Panel2MinSize = 25
+        };
+        footerSplit.Panel1.Controls.Add(footerContentSplit);
 
         var top = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 5, AutoSize = true };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -203,9 +210,10 @@ public sealed class MainForm : Form
         workspaceSplit.Panel1.Controls.Add(split);
 
         _progress.Dock = DockStyle.Fill;
-        footer.Controls.Add(WrapWithBorder(_progress, new Padding(3)), 0, 0);
+        footerContentSplit.Panel1.Controls.Add(WrapWithBorder(_progress, new Padding(3)));
         _status.Text = "Ready"; _status.AutoSize = true;
-        footer.Controls.Add(WrapWithBorder(_status, new Padding(5)), 0, 1);
+        _status.Dock = DockStyle.Fill;
+        footerContentSplit.Panel2.Controls.Add(WrapWithBorder(_status, new Padding(5)));
         var tokenPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         tokenPanel.Controls.Add(new Label { Text = "Optional GitHub token:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
         _token.Width = 220; _token.UseSystemPasswordChar = true; _token.PlaceholderText = "Personal access token (optional)";
@@ -245,6 +253,11 @@ public sealed class MainForm : Form
                 footerSplit.SplitterDistance = Math.Clamp(footerSplit.Width - 290,
                     footerSplit.Panel1MinSize,
                     footerSplit.Width - footerSplit.Panel2MinSize - footerSplit.SplitterWidth);
+
+            if (footerContentSplit.Height > footerContentSplit.Panel1MinSize + footerContentSplit.Panel2MinSize + footerContentSplit.SplitterWidth)
+                footerContentSplit.SplitterDistance = Math.Clamp((int)(footerContentSplit.Height * 0.60),
+                    footerContentSplit.Panel1MinSize,
+                    footerContentSplit.Height - footerContentSplit.Panel2MinSize - footerContentSplit.SplitterWidth);
         };
     }
 
