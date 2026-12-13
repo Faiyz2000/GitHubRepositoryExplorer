@@ -64,8 +64,6 @@ public sealed class MainForm : Form
             SplitterWidth = 8,
             FixedPanel = FixedPanel.None,
             BorderStyle = BorderStyle.FixedSingle,
-            Panel1MinSize = 55,
-            Panel2MinSize = 65
         };
         mainSplit.Panel1.Controls.Add(toolbarSplit);
 
@@ -89,8 +87,6 @@ public sealed class MainForm : Form
             SplitterWidth = 8,
             FixedPanel = FixedPanel.None,
             BorderStyle = BorderStyle.FixedSingle,
-            Panel1MinSize = 250,
-            Panel2MinSize = 230
         };
         workspaceSplit.Panel2.Controls.Add(footerSplit);
 
@@ -101,8 +97,6 @@ public sealed class MainForm : Form
             SplitterWidth = 6,
             FixedPanel = FixedPanel.None,
             BorderStyle = BorderStyle.FixedSingle,
-            Panel1MinSize = 25,
-            Panel2MinSize = 25
         };
         footerSplit.Panel1.Controls.Add(footerContentSplit);
 
@@ -176,8 +170,6 @@ public sealed class MainForm : Form
             SplitterWidth = 8,
             FixedPanel = FixedPanel.None,
             BorderStyle = BorderStyle.FixedSingle,
-            Panel1MinSize = 220,
-            Panel2MinSize = 180
         };
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize)); left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -192,8 +184,6 @@ public sealed class MainForm : Form
             SplitterWidth = 8,
             FixedPanel = FixedPanel.None,
             BorderStyle = BorderStyle.FixedSingle,
-            Panel1MinSize = 100,
-            Panel2MinSize = 80
         };
         var detailsPanel = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
         detailsPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -226,39 +216,56 @@ public sealed class MainForm : Form
                 _url.Text = selected.Url;
         };
 
-        // Set initial proportions once; after startup, splitter positions belong to the user.
+        // Configure nested splitters only after WinForms has assigned real dimensions.
+        // Setting Panel1MinSize/Panel2MinSize in the object initializer can throw while
+        // the SplitContainer is still zero-sized during BuildUi().
         Shown += (_, _) =>
         {
-            if (mainSplit.Height > 420)
-                mainSplit.SplitterDistance = Math.Clamp(top.PreferredSize.Height + 155, 170, mainSplit.Height - 250);
-
-            if (toolbarSplit.Height > toolbarSplit.Panel1MinSize + toolbarSplit.Panel2MinSize + toolbarSplit.SplitterWidth)
-                toolbarSplit.SplitterDistance = Math.Clamp(top.PreferredSize.Height + 12,
-                    toolbarSplit.Panel1MinSize,
-                    toolbarSplit.Height - toolbarSplit.Panel2MinSize - toolbarSplit.SplitterWidth);
-
-            if (workspaceSplit.Height > 260)
-                workspaceSplit.SplitterDistance = Math.Clamp(workspaceSplit.Height - 100, 180, workspaceSplit.Height - 80);
-
-            if (split.Width > split.Panel1MinSize + split.Panel2MinSize + split.SplitterWidth)
-                split.SplitterDistance = Math.Clamp(640, split.Panel1MinSize,
-                    split.Width - split.Panel2MinSize - split.SplitterWidth);
-
-            if (detailsSplit.Height > detailsSplit.Panel1MinSize + detailsSplit.Panel2MinSize + detailsSplit.SplitterWidth)
-                detailsSplit.SplitterDistance = Math.Clamp((int)(detailsSplit.Height * 0.60),
-                    detailsSplit.Panel1MinSize,
-                    detailsSplit.Height - detailsSplit.Panel2MinSize - detailsSplit.SplitterWidth);
-
-            if (footerSplit.Width > footerSplit.Panel1MinSize + footerSplit.Panel2MinSize + footerSplit.SplitterWidth)
-                footerSplit.SplitterDistance = Math.Clamp(footerSplit.Width - 290,
-                    footerSplit.Panel1MinSize,
-                    footerSplit.Width - footerSplit.Panel2MinSize - footerSplit.SplitterWidth);
-
-            if (footerContentSplit.Height > footerContentSplit.Panel1MinSize + footerContentSplit.Panel2MinSize + footerContentSplit.SplitterWidth)
-                footerContentSplit.SplitterDistance = Math.Clamp((int)(footerContentSplit.Height * 0.60),
-                    footerContentSplit.Panel1MinSize,
-                    footerContentSplit.Height - footerContentSplit.Panel2MinSize - footerContentSplit.SplitterWidth);
+            SetSplitterDistance(mainSplit, Math.Clamp(top.PreferredSize.Height + 155, 170, Math.Max(170, mainSplit.Height - 250)));
+            ConfigureSplitter(toolbarSplit, 55, 65, top.PreferredSize.Height + 12);
+            SetSplitterDistance(workspaceSplit, Math.Clamp(workspaceSplit.Height - 100, 180, Math.Max(180, workspaceSplit.Height - 80)));
+            ConfigureSplitter(split, 220, 180, 640);
+            ConfigureSplitter(detailsSplit, 100, 80, (int)(detailsSplit.Height * 0.60));
+            ConfigureSplitter(footerSplit, 250, 230, footerSplit.Width - 290);
+            ConfigureSplitter(footerContentSplit, 25, 25, (int)(footerContentSplit.Height * 0.60));
         };
+    }
+
+    private static void ConfigureSplitter(SplitContainer container, int panel1Min, int panel2Min, int desiredDistance)
+    {
+        var dimension = container.Orientation == Orientation.Vertical ? container.Width : container.Height;
+        var available = dimension - container.SplitterWidth;
+        if (available < 2)
+            return;
+
+        // If the current window is too small for both requested minimums, leave
+        // the minimums unset rather than creating an invalid SplitterDistance.
+        if (panel1Min + panel2Min > available)
+        {
+            container.Panel1MinSize = 0;
+            container.Panel2MinSize = 0;
+            container.SplitterDistance = Math.Clamp(desiredDistance, 1, available - 1);
+            return;
+        }
+
+        var distance = Math.Clamp(desiredDistance, panel1Min, available - panel2Min);
+
+        // Establish a valid distance before applying minimum sizes; the setters
+        // validate the existing distance immediately.
+        container.SplitterDistance = distance;
+        container.Panel1MinSize = panel1Min;
+        container.Panel2MinSize = panel2Min;
+        container.SplitterDistance = distance;
+    }
+
+    private static void SetSplitterDistance(SplitContainer container, int desiredDistance)
+    {
+        var dimension = container.Orientation == Orientation.Vertical ? container.Width : container.Height;
+        var available = dimension - container.SplitterWidth;
+        if (available < 2)
+            return;
+
+        container.SplitterDistance = Math.Clamp(desiredDistance, 1, available - 1);
     }
 
     private static Panel WrapWithBorder(Control content, Padding? innerPadding = null)
