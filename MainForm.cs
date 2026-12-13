@@ -34,17 +34,50 @@ public sealed class MainForm : Form
         Font = new Font("Segoe UI", _fontSize);
         BuildUi();
         _output.Text = _defaultOutput;
+        _log.Clear(); // Each launch starts with a clean session log; prior sessions are archived on close.
+        FormClosing += (_, _) => SaveSessionLog();
         RefreshRows();
     }
 
     private void BuildUi()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 35));
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, Padding = new Padding(10) };
         Controls.Add(root);
+
+        // The outer splitter makes the entire toolbar region resizable against the workspace.
+        // A second horizontal splitter lets the footer height be adjusted independently.
+        // The vertical workspace splitter controls the grid/details panel widths.
+        var mainSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 8,
+            FixedPanel = FixedPanel.None,
+            Panel1MinSize = 90,
+            Panel2MinSize = 220
+        };
+        root.Controls.Add(mainSplit, 0, 0);
+
+        var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, AutoSize = true };
+        toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        mainSplit.Panel1.Controls.Add(toolbar);
+
+        var workspaceSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 8,
+            FixedPanel = FixedPanel.None,
+            Panel1MinSize = 180,
+            Panel2MinSize = 70
+        };
+        mainSplit.Panel2.Controls.Add(workspaceSplit);
+
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, AutoSize = true };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        workspaceSplit.Panel2.Controls.Add(footer);
 
         var top = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 5, AutoSize = true };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -57,7 +90,7 @@ public sealed class MainForm : Form
         _url.PlaceholderText = "Repository URL or user profile URL (https://github.com/username)";
         _url.TextChanged += (_, _) => UpdateUrlAvailabilityStatus();
         top.Controls.Add(MakeButton("Browse…", (_, _) => BrowseOutput()), 4, 0);
-        root.Controls.Add(top, 0, 0);
+        toolbar.Controls.Add(top, 0, 0);
 
         var actionHost = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 8, 0, 8) };
         var actions = new FlowLayoutPanel
@@ -95,9 +128,17 @@ public sealed class MainForm : Form
         _viewReadmeButton.Click += async (_, _) => await ViewDownloadedRepositoryInfoAsync();
         actions.Controls.Add(_viewReadmeButton);
         actionHost.Controls.Add(actions);
-        root.Controls.Add(actionHost, 0, 1);
+        toolbar.Controls.Add(actionHost, 0, 1);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+        var split = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            SplitterWidth = 8,
+            FixedPanel = FixedPanel.None,
+            Panel1MinSize = 220,
+            Panel2MinSize = 180
+        };
 // The SplitContainer can initially be narrower than the requested panel widths.
 // Set the divider only after layout gives it a usable width.
 split.SizeChanged += (_, _) =>
@@ -121,16 +162,14 @@ split.SizeChanged += (_, _) =>
         _details.Multiline = true; _details.ReadOnly = true; _details.ScrollBars = ScrollBars.Both; _details.WordWrap = false; _details.Dock = DockStyle.Fill;
         right.Controls.Add(_details, 0, 1);
         _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Both; _log.WordWrap = false; _log.Dock = DockStyle.Fill;
-        right.Controls.Add(_log, 0, 2); split.Panel2.Controls.Add(right); root.Controls.Add(split, 0, 2);
-
-        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, AutoSize = true };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        right.Controls.Add(_log, 0, 2); split.Panel2.Controls.Add(right);
+        workspaceSplit.Panel1.Controls.Add(split);
         _progress.Dock = DockStyle.Fill; footer.Controls.Add(_progress, 0, 0);
         _status.Text = "Ready"; _status.AutoSize = true; footer.Controls.Add(_status, 0, 1);
         var tokenPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         tokenPanel.Controls.Add(new Label { Text = "Optional GitHub token:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
         _token.Width = 220; _token.UseSystemPasswordChar = true; _token.PlaceholderText = "Personal access token (optional)";
-        tokenPanel.Controls.Add(_token); footer.Controls.Add(tokenPanel, 1, 0); root.Controls.Add(footer, 0, 3);
+        tokenPanel.Controls.Add(_token); footer.Controls.Add(tokenPanel, 1, 0);
         _grid.SelectionChanged += (_, _) => ShowSelectedDetails();
         _grid.CellClick += (_, e) =>
         {
@@ -160,29 +199,39 @@ split.SizeChanged += (_, _) =>
         _grid.AllowUserToResizeColumns = false;
         _grid.RowHeadersVisible = false;
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name="RowNumber", HeaderText="#", ReadOnly=true, SortMode=DataGridViewColumnSortMode.NotSortable, Width=52, MinimumWidth=52 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name="RepositoryInfo", HeaderText="Repository Info", ReadOnly=true, SortMode=DataGridViewColumnSortMode.NotSortable, Width=125, MinimumWidth=125 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Repository", DataPropertyName=nameof(RepositoryRecord.FullName), FillWeight=150, MinimumWidth=130 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Language", DataPropertyName=nameof(RepositoryRecord.Language), FillWeight=65, MinimumWidth=70 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Stars", DataPropertyName=nameof(RepositoryRecord.Stars), FillWeight=45, MinimumWidth=55 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Status", DataPropertyName=nameof(RepositoryRecord.Status), FillWeight=70, MinimumWidth=75 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText="Last Updated (UTC)", DataPropertyName=nameof(RepositoryRecord.LastUpdatedUtc), FillWeight=110, MinimumWidth=130 });
-        for (var i = 1; i < _grid.Columns.Count; i++)
+        for (var i = 2; i < _grid.Columns.Count; i++)
             _grid.Columns[i].SortMode = DataGridViewColumnSortMode.Programmatic;
 
         _grid.CellFormatting += (_, e) =>
         {
-            if (e.RowIndex >= 0 && e.ColumnIndex == 0)
+            if (e.RowIndex < 0)
+                return;
+
+            if (e.ColumnIndex == 0)
             {
                 e.Value = (e.RowIndex + 1).ToString();
+                e.FormattingApplied = true;
+            }
+            else if (e.ColumnIndex == 1 &&
+                     _grid.Rows[e.RowIndex].DataBoundItem is RepositoryRecord repository)
+            {
+                e.Value = HasRepositoryInfo(repository) ? "(available)" : "(missing)";
                 e.FormattingApplied = true;
             }
         };
 
         _grid.ColumnHeaderMouseClick += (_, e) =>
         {
-            if (e.ColumnIndex == 0)
+            if (e.ColumnIndex <= 1)
                 return;
 
-            var dataColumnIndex = e.ColumnIndex - 1;
+            var dataColumnIndex = e.ColumnIndex - 2;
             if (_sortColumnIndex == dataColumnIndex)
                 _sortAscending = !_sortAscending;
             else
@@ -270,7 +319,7 @@ split.SizeChanged += (_, _) =>
         _rows.RaiseListChangedEvents = true;
         _rows.ResetBindings();
         for (int i = 0; i < _grid.Columns.Count; i++)
-            _grid.Columns[i].HeaderCell.SortGlyphDirection = i == _sortColumnIndex + 1
+            _grid.Columns[i].HeaderCell.SortGlyphDirection = i == _sortColumnIndex + 2
                 ? (_sortAscending ? SortOrder.Ascending : SortOrder.Descending)
                 : SortOrder.None;
 
@@ -297,6 +346,15 @@ split.SizeChanged += (_, _) =>
         }
 
         ShowSelectedDetails();
+    }
+
+    private bool HasRepositoryInfo(RepositoryRecord repository)
+    {
+        if (!TryGetRepositoryFolder(repository.Url, _output.Text.Trim(), out var folder))
+            return false;
+
+        return File.Exists(Path.Combine(folder, "README.html")) &&
+               File.Exists(Path.Combine(folder, "RepositoryInfoManifest.json"));
     }
 
     private void ShowSelectedDetails()
@@ -1073,5 +1131,48 @@ split.SizeChanged += (_, _) =>
 
         parent.PerformLayout();
     }
-    private void AppendLog(string message){if(InvokeRequired){BeginInvoke(new Action(()=>AppendLog(message)));return;}_log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");}
+    private void SaveSessionLog()
+    {
+        var contents = _log.Text;
+        if (string.IsNullOrWhiteSpace(contents))
+            return;
+
+        try
+        {
+            const string logDirectory = @"D:\GithubExplorer\Logs";
+            Directory.CreateDirectory(logDirectory);
+
+            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            var sequence = 1;
+            string path;
+
+            do
+            {
+                path = Path.Combine(logDirectory, $"GitHubExplorer_{timestamp}_{sequence:000}.log");
+                sequence++;
+            }
+            while (File.Exists(path));
+
+            File.WriteAllText(path, contents, new UTF8Encoding(false));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"The session log could not be saved.\n\n{ex.Message}",
+                "Log save failed",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+    }
+
+    private void AppendLog(string message)
+    {
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(() => AppendLog(message)));
+            return;
+        }
+
+        _log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
+    }
 }
